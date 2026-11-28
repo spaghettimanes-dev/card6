@@ -82,7 +82,7 @@
       box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
     }
     .card.available.locked::after { content: ""; }
-    .card-index { font-size: 1.75rem; }
+    .card-index { font-size: 1.25rem; line-height: 1.4; text-align: center; padding: 0 0.75rem; }
 
     .card.claimed {
       background-color: var(--card-claimed);
@@ -272,7 +272,7 @@
           return el;
         }
         const el = makeEl("div", "card available" + (hasDrawn ? " locked" : ""));
-        el.appendChild(makeEl("div", "card-index", "#" + (index + 1)));
+        el.appendChild(makeEl("div", "card-index", "我要準備的禮物是⋯"));
         if (!hasDrawn) el.addEventListener("click", () => drawCard(index));
         return el;
       });
