@@ -121,21 +121,21 @@
   <div class="controls">
     <button class="reset-btn" onclick="resetGame()">重新洗牌（開新局）</button>
   </div>
-
   <script type="module">
     import { initializeApp } from "https://gstatic.com";
     import { getDatabase, ref, onValue, runTransaction, set } from "https://gstatic.com";
 
     const firebaseConfig = {
       apiKey: "AIzaSyBQguwkihSXORMoQTC44eKfv6PH24dYp7o",
-      authDomain: "://firebaseapp.com",
-      databaseURL: "https://firebasedatabase.app",
+      authDomain: "draw-card-eb5af.firebaseapp.com",
+      databaseURL: "https://draw-card-eb5af-default-rtdb.asia-southeast1.firebasedatabase.app",
       projectId: "draw-card-eb5af",
       storageBucket: "draw-card-eb5af.firebasestorage.app",
       messagingSenderId: "600822105719",
       appId: "1:600822105719:web:37e310c6a4ff8ba7a6e872",
       measurementId: "G-0YVWYJ8BJH"
     };
+
 
     const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
