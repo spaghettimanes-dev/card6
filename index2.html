@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>線上秘密抽牌 (1-6)</title>
+  <style>
+    :root {
+      --bg-color: #f4f5f7;
+      --card-back: #2c3e50;
+      --card-back-hover: #34495e;
+      --card-claimed: #d1d5db;
+      --card-mine: #10b981;
+      --text-dark: #1f2937;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", Roboto, sans-serif; }
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-dark);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 2rem 1rem;
+    }
+    header { text-align: center; margin-bottom: 1.5rem; }
+    h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: 0.5rem; }
+    p.subtitle { font-size: 0.95rem; color: #6b7280; }
+    p.count { font-size: 0.85rem; color: #9ca3af; margin-top: 0.35rem; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1rem;
+      width: 100%;
+      max-width: 480px;
+      margin-bottom: 2.5rem;
+    }
+    @media (min-width: 600px) {
+      .grid { grid-template-columns: repeat(3, 1fr); gap: 1.25rem; }
+    }
+
+    .card {
+      aspect-ratio: 3 / 4;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+      transition: transform 0.15s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+      position: relative;
+    }
+    .card.available {
+      background-color: var(--card-back);
+      color: #ffffff;
+    }
+    .card.available:hover {
+      background-color: var(--card-back-hover);
+      transform: translateY(-4px);
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.15);
+    }
+    .card.available:active { transform: translateY(0); }
+    .card.available::after {
+      content: "點擊抽牌";
+      font-size: 0.85rem;
+      font-weight: 400;
+      opacity: 0.8;
+      margin-top: 0.5rem;
+    }
+    /* 自己已抽過牌後，其餘未抽的牌不能再點 */
+    .card.available.locked {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .card.available.locked:hover {
+      background-color: var(--card-back);
+      transform: none;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+    }
+    .card.available.locked::after { content: ""; }
+    .card-index { font-size: 1.75rem; }
+
+    .card.claimed {
+      background-color: var(--card-claimed);
+      color: #6b7280;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+    .card.claimed .status-text { font-size: 1.1rem; }
+
+    .card.mine {
+      background-color: var(--card-mine);
+      color: #ffffff;
+      cursor: default;
+      box-shadow: 0 10px 15px -3px rgba(16, 185, 129, 0.3);
+    }
+    .card.mine .my-number { font-size: 3.5rem; line-height: 1; }
+    .card.mine .my-label { font-size: 0.85rem; margin-top: 0.5rem; opacity: 0.95; }
+
+    .controls { margin-top: auto; text-align: center; }
+    button.reset-btn {
+      background-color: transparent;
+      border: 1.5px solid #9ca3af;
+      color: #4b5563;
+      padding: 0.6rem 1.25rem;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    button.reset-btn:hover {
+      border-color: #ef4444;
+      color: #ef4444;
+      background-color: #fef2f2;
+    }
+    #loading { color: #6b7280; margin-bottom: 1rem; font-size: 0.9rem; text-align: center; max-width: 480px; line-height: 1.5; }
+    #loading.error { color: #dc2626; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>秘密抽牌 (1 ~ 6)</h1>
+    <p class="subtitle" id="instruction">請選擇一張牌，每人限抽一次</p>
+    <p class="count" id="count"></p>
+  </header>
+
+  <div id="loading">連線至牌桌中...</div>
+  <div class="grid" id="card-grid"></div>
+
+  <div class="controls">
+    <button class="reset-btn" id="reset-btn" type="button">重新洗牌（開新局）</button>
+  </div>
+
+  <script type="module">
+    const FIREBASE_VERSION = "10.12.2";
+    const CDN = `https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}`;
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBQguwkihSXORMoQTC44eKfv6PH24dYp7o",
+      authDomain: "draw-card-eb5af.firebaseapp.com",
+      databaseURL: "https://draw-card-eb5af-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "draw-card-eb5af",
+      storageBucket: "draw-card-eb5af.firebasestorage.app",
+      messagingSenderId: "600822105719",
+      appId: "1:600822105719:web:37e310c6a4ff8ba7a6e872"
+    };
+
+    const gridEl = document.getElementById("card-grid");
+    const loadingEl = document.getElementById("loading");
+    const instructionEl = document.getElementById("instruction");
+    const countEl = document.getElementById("count");
+    const resetBtn = document.getElementById("reset-btn");
+
+    function showError(message) {
+      loadingEl.style.display = "block";
+      loadingEl.classList.add("error");
+      loadingEl.textContent = message;
+    }
+
+    // 玩家 ID：存在本機瀏覽器，用來認出「這是我抽的牌」
+    function getPlayerId() {
+      const KEY = "draw6_player_id";
+      const fresh = () => "user_" + Math.random().toString(36).slice(2, 11);
+      try {
+        let id = localStorage.getItem(KEY);
+        if (!id) {
+          id = fresh();
+          localStorage.setItem(KEY, id);
+        }
+        return id;
+      } catch (e) {
+        return fresh(); // 無痕模式等無法使用 localStorage 時的備援
+      }
+    }
+    const playerId = getPlayerId();
+
+    // 載入 Firebase（失敗時直接顯示原因在畫面上）
+    let dbApi, roomRef;
+    try {
+      const [appApi, databaseApi] = await Promise.all([
+        import(`${CDN}/firebase-app.js`),
+        import(`${CDN}/firebase-database.js`)
+      ]);
+      dbApi = databaseApi;
+      const app = appApi.initializeApp(firebaseConfig);
+      const db = dbApi.getDatabase(app);
+      roomRef = dbApi.ref(db, "card_room_1");
+    } catch (err) {
+      showError("無法載入 Firebase：" + err.message);
+      throw err;
+    }
+    const { onValue, runTransaction, set } = dbApi;
+
+    // Firebase 不會儲存 null，所以「未被抽走」用空字串表示
+    function createShuffledDeck() {
+      const nums = Array.from({ length: 6 }, (_, i) => i + 1);
+      for (let i = nums.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const temp = nums[i];
+        nums[i] = nums[j];
+        nums[j] = temp;
+      }
+      return nums.map((num) => ({ value: num, claimedBy: "" }));
+    }
+
+    // Firebase 可能把資料回傳成陣列或物件，統一轉成陣列
+    function normalizeCards(raw) {
+      if (!raw) return [];
+      return Array.isArray(raw) ? raw : Object.values(raw);
+    }
+
+    // 資料庫是空的時初始化一局（用 transaction，避免多人同時開網頁時互相覆蓋）
+    let initializing = false;
+    async function ensureRoom() {
+      if (initializing) return;
+      initializing = true;
+      try {
+        await runTransaction(roomRef, (room) => {
+          if (room && room.cards) return; // 已有牌局，不動作
+          return { cards: createShuffledDeck() };
+        });
+      } catch (err) {
+        showError("初始化牌局失敗：" + err.message);
+      } finally {
+        initializing = false;
+      }
+    }
+
+    function makeEl(tag, className, text) {
+      const el = document.createElement(tag);
+      if (className) el.className = className;
+      if (text !== undefined) el.textContent = text;
+      return el;
+    }
+
+    function renderCards(cards) {
+      const claimedCount = cards.filter((c) => c.claimedBy).length;
+      const hasDrawn = cards.some((c) => c.claimedBy === playerId);
+      const allTaken = claimedCount >= cards.length;
+
+      countEl.textContent = `已抽 ${claimedCount} / ${cards.length}`;
+
+      if (hasDrawn) {
+        instructionEl.textContent = "你已完成抽牌！請記住你的數字";
+        instructionEl.style.color = "#059669";
+        instructionEl.style.fontWeight = "600";
+      } else if (allTaken) {
+        instructionEl.textContent = "牌已全部被抽走，請聯絡主持人重新洗牌";
+        instructionEl.style.color = "#dc2626";
+        instructionEl.style.fontWeight = "600";
+      } else {
+        instructionEl.textContent = "請點擊下方任一張牌抽取（每人限抽一張）";
+        instructionEl.style.color = "#6b7280";
+        instructionEl.style.fontWeight = "400";
+      }
+
+      const cardEls = cards.map((card, index) => {
+        if (card.claimedBy === playerId) {
+          const el = makeEl("div", "card mine");
+          el.appendChild(makeEl("div", "my-number", String(card.value)));
+          el.appendChild(makeEl("div", "my-label", "你的數字"));
+          return el;
+        }
+        if (card.claimedBy) {
+          const el = makeEl("div", "card claimed");
+          el.appendChild(makeEl("div", "status-text", "已抽取"));
+          return el;
+        }
+        const el = makeEl("div", "card available" + (hasDrawn ? " locked" : ""));
+        el.appendChild(makeEl("div", "card-index", "#" + (index + 1)));
+        if (!hasDrawn) el.addEventListener("click", () => drawCard(index));
+        return el;
+      });
+
+      gridEl.replaceChildren(...cardEls);
+    }
+
+    // 抽牌：對整個牌局做 transaction，同時確認「這張還沒被抽」且「我還沒抽過」
+    let drawing = false;
+    async function drawCard(index) {
+      if (drawing) return;
+      drawing = true;
+      try {
+        const result = await runTransaction(roomRef, (room) => {
+          if (!room || !room.cards) return room;
+          const cards = normalizeCards(room.cards);
+          if (cards.some((c) => c.claimedBy === playerId)) return; // 我已抽過，中止
+          if (!cards[index] || cards[index].claimedBy) return;      // 已被別人抽走，中止
+          cards[index].claimedBy = playerId;
+          room.cards = cards;
+          return room;
+        });
+
+        if (!result.committed) {
+          const latest = normalizeCards((result.snapshot.val() || {}).cards);
+          if (latest.some((c) => c.claimedBy === playerId)) {
+            alert("你已經抽過一張牌囉！不能重複抽取。");
+          } else {
+            alert("哎呀！這張牌剛剛被別人搶先抽走了，請選另一張！");
+          }
+        }
+      } catch (err) {
+        alert("抽牌失敗：" + err.message);
+      } finally {
+        drawing = false;
+      }
+    }
+
+    // 監聽資料庫即時變化
+    onValue(
+      roomRef,
+      (snapshot) => {
+        const data = snapshot.val();
+        if (!data || !data.cards) {
+          ensureRoom();
+          return;
+        }
+        loadingEl.style.display = "none";
+        renderCards(normalizeCards(data.cards));
+      },
+      (error) => {
+        showError("連線失敗：" + error.message + "（若出現 permission_denied，請到 Firebase 的 Realtime Database → 規則 檢查讀寫權限是否已過期）");
+      }
+    );
+
+    resetBtn.addEventListener("click", async () => {
+      if (!confirm("確定要重新洗牌嗎？這將會清空目前所有人的抽牌結果！")) return;
+      try {
+        await set(roomRef, { cards: createShuffledDeck() });
+      } catch (err) {
+        alert("重新洗牌失敗：" + err.message);
+      }
+    });
+  </script>
+</body>
+</html>
